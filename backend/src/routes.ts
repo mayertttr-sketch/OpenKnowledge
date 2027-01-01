@@ -38,7 +38,7 @@ api.post("/auth/login", async (req, res) => {
     .safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: "Проверьте данные" });
   const q = await db.query(
-    "SELECT id,email,display_name,password_hash,system_role FROM users WHERE email=lower($1) AND is_active",
+    "SELECT id,email,display_name,password_hash,system_role,session_version FROM users WHERE email=lower($1) AND is_active",
     [p.data.email],
   );
   const u = q.rows[0];
@@ -51,6 +51,7 @@ api.post("/auth/login", async (req, res) => {
     email: u.email,
     displayName: u.display_name,
     systemRole: u.system_role,
+    version: u.session_version,
   };
   await issueSession(res, user);
   await audit(u.id, "login", "session", null, req);
@@ -584,6 +585,7 @@ api.put(
       .safeParse(req.body);
     if (!input.success) return res.sendStatus(400);
     const { email, role, name, password } = input.data;
+    let memberId: string | undefined;
     const result = await tx(async (c) => {
       let target = (
         await c.query("SELECT id,system_role FROM users WHERE email=$1", [
@@ -607,6 +609,7 @@ api.put(
       if (!target) return 404;
       if (target.id === req.user!.id || target.system_role === "admin")
         return 403;
+      memberId = target.id;
       if (role === "remove")
         await c.query(
           "DELETE FROM space_permissions WHERE space_id=$1 AND principal_type='user' AND principal_id=$2",
@@ -628,7 +631,10 @@ api.put(
         req,
         { role },
       );
-      req.app.get("io").disconnectSockets(true);
+      req.app
+        .get("io")
+        .in("user:" + memberId)
+        .disconnectSockets(true);
     }
     res.sendStatus(result);
   },
@@ -647,3 +653,40 @@ api.patch(
     res.sendStatus(204);
   },
 );
+api.post("/auth/password", requireAuth, async (req, res) => {
+  const parsed = z
+    .object({
+      current: z.string().min(1).max(200),
+      password: z.string().min(14).max(128),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) return res.sendStatus(400);
+  const id = req.user!.id;
+  const account = (
+    await db.query(
+      "SELECT password_hash FROM users WHERE id=$1 AND is_active",
+      [id],
+    )
+  ).rows[0];
+  if (!account || !(await verify(account.password_hash, parsed.data.current)))
+    return res.sendStatus(403);
+  const updated = await db.query(
+    "UPDATE users SET password_hash=$2,session_version=session_version+1 WHERE id=$1 AND password_hash=$3 RETURNING session_version",
+    [id, await hash(parsed.data.password), account.password_hash],
+  );
+  if (!updated.rowCount) return res.sendStatus(409);
+  req.app
+    .get("io")
+    .in("user:" + id)
+    .disconnectSockets(true);
+  const { email, displayName, systemRole } = req.user!;
+  await issueSession(res, {
+    id,
+    email,
+    displayName,
+    systemRole,
+    version: updated.rows[0].session_version,
+  });
+  await audit(id, "password_changed", "user", id, req);
+  res.status(204).end();
+});

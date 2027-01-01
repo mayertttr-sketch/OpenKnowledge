@@ -1,38 +1,26 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import Placeholder from "@tiptap/extension-placeholder";
-import Link from "@tiptap/extension-link";
 import { Table } from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import {
-  Archive,
-  AtSign,
   Bell,
   BookOpen,
   ChevronDown,
   ChevronRight,
   Clock3,
-  File,
   FileDown,
-  FilePlus2,
-  FolderPlus,
-  Hash,
   Heading1,
   Heading2,
-  Image,
   Italic,
   List,
   ListOrdered,
   MessageSquare,
-  MoreHorizontal,
-  PanelLeftClose,
   Search,
   Settings,
   Share2,
-  Sparkles,
   Table2,
   Users,
   Bold,
@@ -82,10 +70,8 @@ import {
   FileText,
   Import,
   Link2,
-  PanelRight,
   ClipboardList,
   Notebook,
-  Compass,
   ArrowUpRight,
   BookOpenCheck,
 } from "lucide-react";
@@ -349,6 +335,7 @@ function Workspace({
   const pending = useRef(false);
   const [saving, savingNow] = useState(false);
   const conflict = useRef(false);
+  const latest = useRef<Page | undefined>(undefined);
   const failure = (err: unknown) => {
     notify(
       err instanceof Error && err.message === "Version conflict"
@@ -391,12 +378,17 @@ function Workspace({
     };
   }, [editor]);
   function apply(p: Page) {
+    latest.current = p;
     setPage(p);
     name(p.title);
     mark(p.status);
     change(false);
     conflict.current = false;
-    editor?.commands.setContent(p.content_html || "", { emitUpdate: false });
+    editor
+      ?.chain()
+      .setContent(p.content_html || "", { emitUpdate: false })
+      .setTextSelection(1)
+      .run();
     document.title = p.title + " · OpenKnowledge";
   }
   useEffect(() => {
@@ -427,6 +419,7 @@ function Workspace({
         },
         "PUT",
       );
+      latest.current = p;
       setPage(p);
       update(p);
       document.title = p.title + " · OpenKnowledge";
@@ -583,7 +576,7 @@ function Workspace({
           ),
         );
     });
-    s.on("comment:created", (c) => {
+    s.on("comment:created", () => {
       if (panel === "comments")
         api(endpoint("comments")).then(list).catch(failure);
     });
@@ -732,6 +725,7 @@ function Workspace({
     templates: t("Templates", "Шаблоны"),
     members: t("Members", "Участники"),
     space: t("New space", "Новое пространство"),
+    password: t("Change password", "Сменить пароль"),
     settings: t("Space settings", "Настройки пространства"),
     import: t("Import from Confluence", "Импорт из Confluence"),
     comments: t("Comments", "Комментарии"),
@@ -846,6 +840,12 @@ function Workspace({
             </div>
           )}
           {lang}
+          {!offline && (
+            <button onClick={() => show("password")}>
+              <Settings />
+              {headings.password}
+            </button>
+          )}
           {offline ? (
             <>
               <button
@@ -1173,7 +1173,7 @@ function Workspace({
                               navigate(async () => {
                                 const v = await api("/versions/" + i.id);
                                 const p = await write(
-                                  page!,
+                                  latest.current!,
                                   v.title,
                                   v.content_html,
                                   v.status,
@@ -1370,6 +1370,44 @@ function Workspace({
                 </label>
               )}
               <button className="primary">{t("Save", "Сохранить")}</button>
+            </form>
+          )}
+          {modal === "password" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = Object.fromEntries(new FormData(e.currentTarget));
+                run(async () => {
+                  await send("/auth/password", data);
+                  show("");
+                  notify(t("Password updated", "Пароль изменён"));
+                });
+              }}
+            >
+              <label>
+                {t("Current password", "Текущий пароль")}
+                <input
+                  type="password"
+                  name="current"
+                  required
+                  autoComplete="current-password"
+                />
+              </label>
+              <label>
+                {t(
+                  "New password (14+ characters)",
+                  "Новый пароль (от 14 символов)",
+                )}
+                <input
+                  type="password"
+                  name="password"
+                  minLength={14}
+                  maxLength={128}
+                  required
+                  autoComplete="new-password"
+                />
+              </label>
+              <button className="primary">{headings.password}</button>
             </form>
           )}
           {modal === "members" && (

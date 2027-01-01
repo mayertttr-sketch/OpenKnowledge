@@ -152,6 +152,7 @@ export async function demo(path: string, options: RequestInit = {}) {
 }
 export function reset() {
   localStorage.removeItem(key);
-  location.replace(location.pathname);
+  localStorage.removeItem("stars:local");
+  history.replaceState(null, "", location.pathname);
   location.reload();
 }

@@ -24,7 +24,7 @@ app.use(cookieParser());
 app.use(optionalAuth);
 app.use(csrf);
 app.use(
-  "/api/auth/login",
+  ["/api/auth/login", "/api/auth/password"],
   rateLimit({
     windowMs: 15 * 60_000,
     limit: 10,
@@ -60,8 +60,13 @@ io.use(async (socket, next) => {
   }
 });
 io.on("connection", (socket) => {
+  socket.join("user:" + socket.data.user.id);
   socket.on("page:join", async (pageId: string) => {
-    if (typeof pageId !== "string") return;
+    if (
+      typeof pageId !== "string" ||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pageId)
+    )
+      return;
     const user = socket.data.user;
     if (await canReadPage(user.id, user.systemRole === "admin", pageId)) {
       socket.join(`page:${pageId}`);
@@ -73,6 +78,8 @@ io.on("connection", (socket) => {
     }
   });
   socket.on("page:leave", (pageId: string) => {
+    if (typeof pageId !== "string" || !socket.rooms.has(`page:${pageId}`))
+      return;
     socket.leave(`page:${pageId}`);
     io.to(`page:${pageId}`).emit("presence", {
       userId: socket.data.user.id,
@@ -83,15 +90,13 @@ io.on("connection", (socket) => {
 });
 app.use((_req, res) => res.status(404).json({ error: "Маршрут не найден" }));
 app.use((err: any, _req: any, res: any, _next: any) => {
-  console.error(err);
-  res
-    .status(err?.code === "LIMIT_FILE_SIZE" ? 413 : 500)
-    .json({
-      error:
-        err?.code === "LIMIT_FILE_SIZE"
-          ? "Файл слишком большой"
-          : "Внутренняя ошибка",
-    });
+  console.error("Request failed", err?.name);
+  res.status(err?.code === "LIMIT_FILE_SIZE" ? 413 : 500).json({
+    error:
+      err?.code === "LIMIT_FILE_SIZE"
+        ? "Файл слишком большой"
+        : "Внутренняя ошибка",
+  });
 });
 server.listen(config.PORT, process.env.HOST || "127.0.0.1", () =>
   console.log(`API listening on ${config.PORT}`),

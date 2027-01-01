@@ -77,3 +77,11 @@ await request(url, undefined, 403);
 console.log(
   "Passed: revision history, stale write, viewer, editor and revoked access",
 );
+const next = randomBytes(18).toString("hex");
+await request("/auth/password", { current: password, password: next }, 204);
+await request("/me");
+cookie = reader;
+await request("/me", undefined, 401);
+cookie = "";
+await request("/auth/login", { email, password: next });
+console.log("Passed: password rotation and old session invalidation");

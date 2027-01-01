@@ -1,8 +1,10 @@
+import { db } from "./db.js";
 import type { Request, Response, NextFunction } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import { config } from "./config.js";
 const key = new TextEncoder().encode(config.JWT_SECRET);
 export type User = {
+  version: number;
   id: string;
   email: string;
   displayName: string;
@@ -36,9 +38,16 @@ export async function optionalAuth(
 ) {
   try {
     const token = req.cookies?.openknowledge_session;
-    if (token)
-      req.user = (await jwtVerify(token, key, { algorithms: ["HS256"] }))
+    if (token) {
+      const claims = (await jwtVerify(token, key, { algorithms: ["HS256"] }))
         .payload as unknown as User;
+      const current = await db.query(
+        "SELECT system_role FROM users WHERE id=$1 AND session_version=$2 AND is_active",
+        [claims.id, claims.version ?? 0],
+      );
+      if (current.rowCount)
+        req.user = { ...claims, systemRole: current.rows[0].system_role };
+    }
   } catch {}
   next();
 }
