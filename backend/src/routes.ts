@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { verify } from "@node-rs/argon2";
+import { hash, verify } from "@node-rs/argon2";
 import { z } from "zod";
 import { clean } from "./clean.js";
 import multer from "multer";
@@ -72,11 +72,9 @@ api.get("/spaces", requireAuth, async (req, res) => {
 });
 api.post("/spaces", requireAuth, async (req, res) => {
   if (req.user!.systemRole !== "admin")
-    return res
-      .status(403)
-      .json({
-        error: "Создавать пространства может только системный администратор",
-      });
+    return res.status(403).json({
+      error: "Создавать пространства может только системный администратор",
+    });
   const p = z
     .object({
       key: z.string().regex(/^[A-Z0-9_-]{2,20}$/),
@@ -123,15 +121,23 @@ api.post(
       .object({
         title: z.string().trim().min(1).max(240),
         parentId: z.string().uuid().nullable().default(null),
+        contentHtml: z.string().max(1500000).optional(),
         templateId: z.string().uuid().optional(),
       })
       .safeParse(req.body);
     if (!p.success)
       return res.status(400).json({ error: "Некорректная страница" });
-    let content =
-      "<h1>" +
-      p.data.title.replace(/[<>&]/g, "") +
-      "</h1><p>Начните писать…</p>";
+    if (
+      p.data.parentId &&
+      !(
+        await db.query(
+          "SELECT 1 FROM pages WHERE id=$1 AND space_id=$2 AND deleted_at IS NULL",
+          [p.data.parentId, req.params.spaceId],
+        )
+      ).rowCount
+    )
+      return res.status(400).end();
+    let content = clean(p.data.contentHtml ?? "<p></p>");
     if (p.data.templateId) {
       const t = await db.query(
         "SELECT content_html FROM pages WHERE id=$1 AND is_template AND space_id=$2",
@@ -186,32 +192,28 @@ api.put("/pages/:pageId", requireAuth, async (req, res) => {
   );
   if (!page.rows[0])
     return res.status(404).json({ error: "Страница не найдена" });
-  const guard = spaceAccess("editor");
-  let allowed = false;
-  await guard(
-    {
-      ...req,
-      params: { ...req.params, spaceId: page.rows[0].space_id },
-    } as any,
-    { status: () => ({ json: () => {} }) } as any,
-    () => {
-      allowed = true;
-    },
-  );
-  if (!allowed) return res.status(403).json({ error: "Недостаточно прав" });
   if (
-    p.data.baseUpdatedAt &&
-    new Date(page.rows[0].updated_at).getTime() >
-      new Date(p.data.baseUpdatedAt).getTime()
+    !(await canEditPage(
+      req.user!.id,
+      req.user!.systemRole === "admin",
+      req.params.pageId,
+    ))
   )
-    return res
-      .status(409)
-      .json({
-        error: "Страница изменена другим пользователем",
-        serverUpdatedAt: page.rows[0].updated_at,
-      });
+    return res.status(403).end();
   const html = clean(p.data.contentHtml);
   const row = await tx(async (c) => {
+    const current = (
+      await c.query(
+        "SELECT updated_at FROM pages WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
+        [req.params.pageId],
+      )
+    ).rows[0];
+    if (
+      !current ||
+      !p.data.baseUpdatedAt ||
+      current.updated_at.getTime() !== Date.parse(p.data.baseUpdatedAt)
+    )
+      return null;
     const v = (
       await c.query(
         "SELECT COALESCE(max(version_no),0)+1 n FROM page_versions WHERE page_id=$1",
@@ -224,7 +226,7 @@ api.put("/pages/:pageId", requireAuth, async (req, res) => {
     );
     return (
       await c.query(
-        "UPDATE pages SET title=$2,content_html=$3,plain_text=$4,status=$5,updated_by=$6,updated_at=now() WHERE id=$1 RETURNING *",
+        "UPDATE pages SET title=$2,content_html=$3,plain_text=$4,status=$5,updated_by=$6,updated_at=GREATEST(clock_timestamp(),updated_at+interval '1 millisecond') WHERE id=$1 RETURNING *",
         [
           req.params.pageId,
           p.data.title,
@@ -236,15 +238,13 @@ api.put("/pages/:pageId", requireAuth, async (req, res) => {
       )
     ).rows[0];
   });
+  if (!row) return res.status(409).json({ error: "Version conflict" });
   await audit(req.user!.id, "update", "page", req.params.pageId, req);
-  req.app
-    .get("io")
-    .to(`page:${req.params.pageId}`)
-    .emit("page:updated", {
-      pageId: req.params.pageId,
-      updatedAt: row.updated_at,
-      user: req.user!.displayName,
-    });
+  req.app.get("io").to(`page:${req.params.pageId}`).emit("page:updated", {
+    pageId: req.params.pageId,
+    updatedAt: row.updated_at,
+    user: req.user!.displayName,
+  });
   res.json(row);
 });
 api.delete("/pages/:pageId", requireAuth, async (req, res) => {
@@ -352,7 +352,7 @@ api.post("/pages/:pageId/comments", requireAuth, async (req, res) => {
     .filter(Boolean);
   if (emails.length)
     await db.query(
-      `INSERT INTO notifications(user_id,type,title,body,page_id) SELECT id,'mention','Вас упомянули',left($2,240),$1 FROM users WHERE email=ANY($3) AND id<>$4`,
+      `INSERT INTO notifications(user_id,type,title,body,page_id) SELECT id,'mention','Mention',left($2,240), $1 FROM users WHERE email=ANY($3) AND id<>$4 AND EXISTS(SELECT 1 FROM pages p JOIN space_permissions sp ON sp.space_id=p.space_id WHERE p.id=$1 AND sp.principal_type='user' AND sp.principal_id=users.id)`,
       [req.params.pageId, p.data.body, emails, req.user!.id],
     );
   await audit(req.user!.id, "comment", "page", req.params.pageId, req);
@@ -416,7 +416,13 @@ api.get("/pages/:pageId/export/:format", requireAuth, async (req, res) => {
     ])
   ).rows[0];
   if (!p) return res.status(404).end();
-  const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${p.title}</title></head><body><h1>${p.title}</h1>${p.content_html}</body></html>`;
+  const safeTitle = clean(
+    String(p.title)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;"),
+  );
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${safeTitle}</title></head><body><h1>${safeTitle}</h1>${p.content_html}</body></html>`;
   const isWord = req.params.format === "doc";
   res
     .type(isWord ? "application/msword" : "text/html")
@@ -446,6 +452,17 @@ const upload = multer({
 api.post(
   "/pages/:pageId/attachments",
   requireAuth,
+  async (req, res, next) => {
+    if (
+      await canEditPage(
+        req.user!.id,
+        req.user!.systemRole === "admin",
+        req.params.pageId,
+      )
+    )
+      next();
+    else res.sendStatus(403);
+  },
   upload.single("file"),
   async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "Файл не выбран" });
@@ -476,7 +493,7 @@ api.post(
       pageId: req.params.pageId,
       size: req.file.size,
     });
-    res.status(201).json(row);
+    res.status(201).json({ id: row.id, original_name: row.original_name });
   },
 );
 api.get("/attachments/:id", requireAuth, async (req, res) => {
@@ -519,3 +536,114 @@ api.get("/admin/audit", requireAuth, async (req, res) => {
     ).rows,
   );
 });
+api.get("/pages/:pageId/attachments", requireAuth, async (req, res) => {
+  if (
+    !(await canReadPage(
+      req.user!.id,
+      req.user!.systemRole === "admin",
+      req.params.pageId,
+    ))
+  )
+    return res.sendStatus(403);
+  res.json(
+    (
+      await db.query(
+        "SELECT id,original_name,size_bytes FROM attachments WHERE page_id=$1 ORDER BY created_at",
+        [req.params.pageId],
+      )
+    ).rows,
+  );
+});
+api.get(
+  "/spaces/:spaceId/members",
+  requireAuth,
+  spaceAccess("admin"),
+  async (req, res) => {
+    res.json(
+      (
+        await db.query(
+          "SELECT u.id,u.email,u.display_name,sp.role,u.system_role FROM space_permissions sp JOIN users u ON u.id=sp.principal_id WHERE sp.principal_type='user' AND sp.space_id=$1 ORDER BY display_name",
+          [req.params.spaceId],
+        )
+      ).rows,
+    );
+  },
+);
+api.put(
+  "/spaces/:spaceId/members",
+  requireAuth,
+  spaceAccess("admin"),
+  async (req, res) => {
+    const input = z
+      .object({
+        email: z.string().trim().email().max(254).toLowerCase(),
+        role: z.enum(["viewer", "editor", "admin", "remove"]),
+        name: z.string().trim().min(1).max(120).optional(),
+        password: z.string().min(14).max(128).optional(),
+      })
+      .safeParse(req.body);
+    if (!input.success) return res.sendStatus(400);
+    const { email, role, name, password } = input.data;
+    const result = await tx(async (c) => {
+      let target = (
+        await c.query("SELECT id,system_role FROM users WHERE email=$1", [
+          email,
+        ])
+      ).rows[0];
+      if (
+        !target &&
+        role !== "remove" &&
+        name &&
+        password &&
+        req.user!.systemRole === "admin"
+      ) {
+        target = (
+          await c.query(
+            "INSERT INTO users(email,display_name,password_hash) VALUES($1,$2,$3) RETURNING id,system_role",
+            [email, name, await hash(password)],
+          )
+        ).rows[0];
+      }
+      if (!target) return 404;
+      if (target.id === req.user!.id || target.system_role === "admin")
+        return 403;
+      if (role === "remove")
+        await c.query(
+          "DELETE FROM space_permissions WHERE space_id=$1 AND principal_type='user' AND principal_id=$2",
+          [req.params.spaceId, target.id],
+        );
+      else
+        await c.query(
+          "INSERT INTO space_permissions(space_id,principal_type,principal_id,role) VALUES($1,'user',$2,$3) ON CONFLICT(space_id,principal_type,principal_id) DO UPDATE SET role=excluded.role",
+          [req.params.spaceId, target.id, role],
+        );
+      return 204;
+    });
+    if (result === 204) {
+      await audit(
+        req.user!.id,
+        "membership",
+        "space",
+        req.params.spaceId,
+        req,
+        { role },
+      );
+      req.app.get("io").disconnectSockets(true);
+    }
+    res.sendStatus(result);
+  },
+);
+api.patch(
+  "/spaces/:spaceId",
+  requireAuth,
+  spaceAccess("admin"),
+  async (req, res) => {
+    const parsed = z.string().trim().min(2).max(120).safeParse(req.body?.name);
+    if (!parsed.success) return res.sendStatus(400);
+    await db.query("UPDATE spaces SET name=$2,updated_at=now() WHERE id=$1", [
+      req.params.spaceId,
+      parsed.data,
+    ]);
+    res.sendStatus(204);
+  },
+);

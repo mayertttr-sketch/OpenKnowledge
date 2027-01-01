@@ -12,3 +12,7 @@ coverage/
 *.key
 *.sql.gz
 *.dump
+/frontend/demo/
+
+/test-results/
+/previews/

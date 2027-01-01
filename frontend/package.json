@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:demo": "tsc -b && vite build --mode demo --outDir demo",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
     "test": "node --test test/*.test.mjs"
@@ -20,14 +21,18 @@
     "@tiptap/pm": "3.31.1",
     "@tiptap/react": "3.31.1",
     "@tiptap/starter-kit": "3.31.1",
+    "@zip.js/zip.js": "2.33.0",
+    "dompurify": "3.5.3",
     "lucide-react": "0.468.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "socket.io-client": "4.8.1"
+    "socket.io-client": "4.8.1",
+    "turndown": "7.2.5"
   },
   "devDependencies": {
     "@types/react": "19.1.8",
     "@types/react-dom": "19.1.6",
+    "@types/turndown": "5.0.6",
     "@vitejs/plugin-react": "4.5.2",
     "typescript": "5.8.3",
     "vite": "6.4.6"
