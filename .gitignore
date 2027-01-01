@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+uploads/
+coverage/
+*.log
+*.tsbuildinfo
+.DS_Store
+.env.*
+!.env.example
+*.pem
+*.key
+*.sql.gz
+*.dump

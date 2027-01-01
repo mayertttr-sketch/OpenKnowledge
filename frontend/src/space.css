@@ -1,0 +1,102 @@
+.space-control {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.space-control .space-switch {
+  min-width: 0;
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.space-switch label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.space-switch select {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  appearance: none;
+  background: transparent;
+  color: #17231f;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.space-switch > svg {
+  width: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.space-add {
+  display: grid;
+  width: 38px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--forest);
+}
+
+.space-add:hover {
+  background: #edf3ef;
+}
+
+.space-add svg {
+  width: 16px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(12, 30, 25, 0.48);
+}
+
+.space-modal {
+  width: min(430px, 100%);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(14, 39, 32, 0.28);
+  overflow: hidden;
+}
+
+.space-modal > label {
+  display: block;
+  margin: 18px 20px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.space-modal input {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline-color: var(--forest);
+}
+.space-modal .error {
+  margin: 0 20px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 18px 20px 20px;
+}
+.modal-actions > button {
+  padding: 10px 16px;
+  border-radius: 8px;
+}

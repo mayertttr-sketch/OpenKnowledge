@@ -1,0 +1,41 @@
+import sanitizeHtml from "sanitize-html";
+export const clean = (html: string) =>
+  sanitizeHtml(html, {
+    allowedTags: [
+      "p",
+      "br",
+      "strong",
+      "em",
+      "u",
+      "s",
+      "h1",
+      "h2",
+      "h3",
+      "ul",
+      "ol",
+      "li",
+      "blockquote",
+      "pre",
+      "code",
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td",
+      "a",
+      "img",
+      "div",
+      "span",
+    ],
+    allowedAttributes: {
+      a: ["href", "target", "rel", "data-page-id"],
+      img: ["src", "alt", "title"],
+      div: ["data-*"],
+      span: ["data-*"],
+    },
+    allowedSchemes: ["http", "https"],
+    transformTags: {
+      a: sanitizeHtml.simpleTransform("a", { rel: "noopener noreferrer" }),
+    },
+  });
