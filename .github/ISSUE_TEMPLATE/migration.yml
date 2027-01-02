@@ -1,0 +1,38 @@
+name: Migration feedback
+description: Report a Confluence import or Markdown export result using sample data.
+title: "[Migration] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Use the sample ZIP from the README or invented content.
+        Leave out real exports, credentials, personal details and internal links.
+        Report security problems privately using SECURITY.md.
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did you try it?
+      options:
+        - Browser demo
+        - Self-hosted installation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Browser and OpenKnowledge version or commit, if known
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the input format, approximate page count and nesting depth.
+      placeholder: I imported sample-space.zip and collapsed Team guide.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+      description: Mention any missing structure or formatting, or describe what worked.
+    validations:
+      required: true

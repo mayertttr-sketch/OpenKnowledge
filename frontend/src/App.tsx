@@ -1284,12 +1284,24 @@ function Workspace({
                   run(async () => {
                     if (!(await save())) return;
                     const entries = await confluence(files);
+                    const seen = new Set<string>();
+                    let detached = 0;
+                    for (const entry of entries) {
+                      if (entry.parent && !seen.has(entry.parent)) detached++;
+                      seen.add(entry.key);
+                    }
+                    const warning = detached
+                      ? "\n\n" + t(
+                          "Missing or circular parent links. Pages that will move to the top level: ",
+                          "Родитель не найден или есть цикл. На верхний уровень попадёт страниц: ",
+                        ) + detached
+                      : "";
                     if (
                       !confirm(
                         t("Create pages", "Создать страницы") +
                           " (" +
                           entries.length +
-                          ")?",
+                          ")?" + warning,
                       )
                     )
                       return;

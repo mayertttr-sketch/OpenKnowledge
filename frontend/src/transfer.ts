@@ -36,10 +36,19 @@ function readPage(source: string, name: string): Entry {
   const parents = root.querySelectorAll<HTMLAnchorElement>(
     "#breadcrumbs a[href],.breadcrumbs a[href]",
   );
-  const parent = parents[parents.length - 1]
+  const href = parents[parents.length - 1]
     ?.getAttribute("href")
-    ?.split("/")
+    ?.split(/[?#]/, 1)[0]
+    .split("/")
     .pop();
+  let parent = href;
+  if (href) {
+    try {
+      parent = decodeURIComponent(href);
+    } catch {
+      // A literal percent in an export filename is valid.
+    }
+  }
   heading?.remove();
   main
     .querySelectorAll(

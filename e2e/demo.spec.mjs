@@ -75,3 +75,41 @@ test("Confluence ZIP to Markdown", async ({ page }) => {
   expect(md).toContain("**reader**");
   expect(md).toContain("| Roadmap |");
 });
+
+test("sample migration preserves three levels and exports the decision", async ({ page }) => {
+  await page.getByText("Import from Confluence").click();
+  const confirmation = page.waitForEvent("dialog");
+  page.once("dialog", (d) => d.accept());
+  await page.locator("dialog input").setInputFiles("docs/sample-space.zip");
+  expect((await confirmation).message()).toBe("Create pages (3)?");
+  await expect(page.locator(".title")).toHaveValue("Sample workspace");
+  const guide = page.locator(".row").filter({ hasText: "Team guide" });
+  const decision = page.getByRole("button", { name: "Release decision", exact: true });
+  await expect(decision).toBeVisible();
+  await guide.getByLabel("Expand or collapse").click();
+  await expect(decision).toBeHidden();
+  await guide.getByLabel("Expand or collapse").click();
+  await decision.click();
+  await expect(page.locator(".tiptap")).toContainText("offline guide");
+  const next = page.waitForEvent("download");
+  await page.getByLabel("Export Markdown").click();
+  const file = await next;
+  const md = await (await import("node:fs/promises")).readFile(await file.path(), "utf8");
+  expect(md).toContain("**offline guide**");
+  expect(md).toContain("| Preview | Ready |");
+});
+
+test("cancel import after a missing parent warning", async ({ page }) => {
+  await page.getByText("Import from Confluence").click();
+  const confirmation = page.waitForEvent("dialog");
+  page.once("dialog", (d) => d.dismiss());
+  await page.locator("dialog input").setInputFiles({
+    name: "notes.html",
+    mimeType: "text/html",
+    buffer: Buffer.from('<div id="breadcrumbs"><a href="missing.html">Parent</a></div><h1>Detached notes</h1>'),
+  });
+  expect((await confirmation).message()).toContain("top level: 1");
+  await page.reload();
+  await expect(page.locator(".title")).toHaveValue("Team handbook");
+  await expect(page.getByText("Detached notes")).toHaveCount(0);
+});

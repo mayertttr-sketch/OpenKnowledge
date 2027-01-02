@@ -42,7 +42,18 @@ Stop with `docker compose down`. Named volumes retain PostgreSQL data and upload
 
 ## Move content
 
-**Import from Confluence** accepts UTF-8 HTML files or a ZIP of an HTML space export. Choose a destination space, select the files and confirm the page count. A new page is created for each HTML file, including an index if present. Matching breadcrumb filenames determine parent links. Check the result in a new space before a larger migration.
+### Try a migration with sample data
+
+1. Download [sample-space.zip](docs/sample-space.zip) using **Download raw file** on GitHub. Keep the ZIP intact.
+2. Open the [demo](https://mayertttr-sketch.github.io/OpenKnowledge/), choose **Import from Confluence** and select the archive. Confirm three pages.
+3. In the sidebar, expand **Sample workspace → Team guide → Release decision**. Collapse **Team guide** to check that the decision is nested inside it.
+4. Open **Release decision** and choose **Export Markdown**. Check for bold text and a table row containing *Preview* and *Ready*.
+
+[Share your migration result](https://github.com/mayertttr-sketch/OpenKnowledge/issues/new?template=migration.yml) using fictional content only.
+
+### Import and export limits
+
+**Import from Confluence** accepts UTF-8 HTML files or a ZIP of an HTML space export. Choose a destination space, select the files and confirm the page count. A new page is created for each HTML file, including an index if present. Matching breadcrumb filenames determine parent links. Check the warning before confirming if missing parents or cycles would move pages to the top level. Check the result in a new space before a larger migration.
 
 Limits are 100 pages, 1.5 MB per HTML file and 12 MiB total HTML. Compressed inputs are limited to 12 MiB per file. Duplicate basenames are rejected. Imports are incremental. If interrupted, check the created pages before retrying. Images, attachments, macros, user permissions, page history and internal link targets do not migrate. XML exports are unsupported.
 
